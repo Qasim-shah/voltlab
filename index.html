@@ -1905,4 +1905,76 @@ document.addEventListener('visibilitychange',draw);
 draw();
 })();
 </script>
+<script>(()=>{
+
+const ui=document.createElement('volt-route'),root=ui.attachShadow({mode:'open'});
+document.body.append(ui);
+const mobileFix=document.createElement('style');
+mobileFix.textContent='@media(max-width:820px){#study-focus{bottom:calc(75px + env(safe-area-inset-bottom));z-index:30}#study-focus[open]{max-height:calc(100dvh - 105px);overflow:auto}.main-content{padding-bottom:175px}}';
+document.head.append(mobileFix);
+root.innerHTML=`<style>
+*{box-sizing:border-box}[hidden]{display:none!important}
+:host{font:14px/1.5 system-ui,sans-serif;color:#172e29}
+button,select,textarea{font:620 14px/1.35 system-ui,sans-serif;padding:10px 12px;border:1px solid #baccbf;border-radius:10px;color:#162c29;background:white;cursor:pointer;min-height:43px;max-width:100%}
+button:hover{border-color:#246848}button.launch{position:fixed;bottom:16px;right:215px;z-index:28;box-shadow:0 6px 24px #172e291f;border-radius:100px;background:#c9ff46;border:1px solid #91bf2e}
+button.primary{background:#142e28;color:white;border-color:#142e28}button:focus-visible,select:focus-visible,textarea:focus-visible{outline:3px solid #3461bf;outline-offset:2px}
+dialog{border:0;border-radius:20px;width:min(590px,calc(100vw - 24px));max-height:88dvh;padding:clamp(14px,4vw,25px);color:#172e29;background:#fcfdfa;box-shadow:0 15px 70px #081e1766}
+dialog::backdrop{background:#071d1aa3}nav,header{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+h2{font:750 25px/1.1 system-ui,sans-serif;margin:0}p{color:#48635b;margin:10px 0}label{font-weight:650;display:block;margin:10px 0}
+select,textarea{display:block;max-width:100%;width:100%;font-size:16px;font-weight:450;margin:5px 0;cursor:auto}textarea{resize:vertical}
+ul{padding:0;list-style:none;display:grid;gap:6px}li button{display:flex;align-items:center;gap:10px;text-align:left;width:100%}button span{margin-left:auto;font-size:12px;white-space:nowrap}
+[aria-pressed=true]{background:#ebfad7;border-color:#698c45}progress{width:100%;accent-color:#366d25}
+article{padding:12px 14px;border-radius:14px;background:#ecf3ed}article p{margin:5px 0}
+nav{justify-content:start;margin-top:12px}.status{font-weight:640}
+@media(max-width:820px){button.launch{bottom:calc(75px + env(safe-area-inset-bottom));left:12px;right:auto}}
+@media print{button.launch{display:none}}
+</style>
+<button class="launch" aria-haspopup="dialog">Study plan</button>
+<dialog aria-labelledby="route-title"><header><h2 id="route-title">Study plan</h2><button class="close">Close</button></header>
+<p>Choose a session. Open a step to visit the matching lesson area. Return here to record what you learned. Notes stay in this tab until you leave.</p>
+<label>Session<select class="route"><option>Build a foundation</option><option>Practice calculations</option><option>Interview rehearsal</option></select></label>
+<p class="status" role="status"></p><progress aria-label="Steps complete"></progress><ul></ul>
+<article><strong></strong><p class="prompt"></p><button class="primary visit">Open step</button>
+<label>Recall notes<textarea maxlength="1500" rows="3" placeholder="Explain the idea from memory. What was unclear?"></textarea></label>
+<nav><button class="flag">Revisit</button><button class="complete primary">Mark complete</button><button class="clear">Reset status</button></nav></article>
+<nav><button class="next">Next unfinished</button><button class="download">Export notes</button></nav>
+<p>This plan is separate from course progress. Switch plans freely during the session.</p></dialog>`;
+const $=s=>root.querySelector(s),modal=$('dialog'),note=$('textarea'),route=$('.route');
+const prompts=[
+ [[1,'Choose one module. Explain the system in two sentences without reading the screen.'],[3,'Answer three cards from memory, then record one term you confused.'],[2,'Take a quiz. Write down the reasoning behind any missed question.'],[7,'Look up one definition and revise your explanation.']],
+ [[1,'Find the definition of one quantity you will calculate. Predict how changing one input should affect it.'],[5,'Try the calculator twice. Record both inputs, units and the size of the change.'],[4,'Pick a diagnostic case. Which additional measurement would help distinguish two explanations?'],[2,'Check your understanding with a quiz and explain a mistake.']],
+ [[3,'Recall three technical terms and state what each one measures.'],[4,'Explain one case aloud. Separate what you observe from what you infer.'],[6,'Practice one interview prompt. Give your answer first, then add the evidence.'],[7,'Check one claim against the reference and write a more precise response.']]
+];
+const plans=prompts.map(steps=>steps.map(([i,prompt])=>({i,prompt,status:'To do',note:''})));
+let at=0;const current=()=>plans[route.selectedIndex],nav=()=>[...document.querySelectorAll('.nav-item')];
+const name=s=>nav()[s.i]?.textContent.replace(/^\d+/,'').trim()||'Section '+(s.i+1);
+function draw(){
+ const steps=current(),step=steps[at],done=steps.filter(s=>s.status==='Complete').length;
+ $('.status').textContent=done+' / '+steps.length+' complete · '+steps.filter(s=>s.status==='Revisit').length+' to revisit';
+ $('progress').max=steps.length;$('progress').value=done;
+ $('ul').replaceChildren(...steps.map((s,i)=>{
+  const item=document.createElement('li'),b=document.createElement('button'),state=document.createElement('span');
+  b.textContent=(i+1)+'   '+name(s);b.setAttribute('aria-pressed',String(i===at));state.textContent=s.status;b.append(state);item.append(b);b.onclick=()=>{at=i;draw();$('.visit').focus()};return item
+ }));
+ $('article strong').textContent=name(step);$('.prompt').textContent=step.prompt;note.value=step.note;
+ $('.visit').textContent='Open '+name(step);$('.visit').disabled=!nav()[step.i];
+ $('.next').disabled=done===steps.length;
+}
+$('.launch').onclick=()=>{draw();modal.showModal()};
+$('.close').onclick=()=>modal.close();
+route.onchange=()=>{at=0;draw()};
+note.oninput=()=>{current()[at].note=note.value};
+$('.next').onclick=()=>{
+ const s=current(),order=s.map((_,i)=>(i+at+1)%s.length);
+ at=order.find(i=>s[i].status==='Revisit')??order.find(i=>s[i].status!=='Complete')??at;draw();$('.visit').focus()
+};
+for(const [id,state] of [['.flag','Revisit'],['.complete','Complete'],['.clear','To do']])$(id).onclick=()=>{current()[at].status=state;draw()};
+$('.visit').onclick=()=>{const target=nav()[current()[at].i];if(target){modal.close();target.click();scrollTo(0,0)}};
+$('.download').onclick=()=>{
+ const data=plans.map((steps,i)=>({session:route.options[i].text,steps:steps.map(({i,prompt,status,note})=>({section:name({i}),prompt,status,note}))}));
+ const link=document.createElement('a');link.href=URL.createObjectURL(new Blob([JSON.stringify(data,null,2)],{type:'application/json'}));link.download='voltlab-study-notes.json';link.click();setTimeout(()=>URL.revokeObjectURL(link.href),30000)
+};
+modal.addEventListener('keydown',e=>e.stopPropagation());
+
+})();</script>
 </body></html>
