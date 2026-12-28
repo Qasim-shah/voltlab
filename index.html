@@ -1991,6 +1991,10 @@ footer p{font-size:13px;max-width:340px}
  .tools button,nav button{padding-inline:6px}
  .bar strong{font-size:16px}
 }
+.preview label{display:flex;align-items:center;gap:10px;min-height:44px;cursor:pointer;width:100%;font-weight:650}
+.preview input[type=checkbox]{width:22px;height:22px;margin:0;accent-color:#32684e;flex:none}
+.preview li{display:block}.preview small{display:block;color:#385649;font-size:13px;line-height:1.6}
+.preview nav{flex-wrap:wrap}.preview .warning{font-size:14px}
 @media print{button.launch{display:none}}
 </style>
 <button class="launch" aria-haspopup="dialog">Study plan</button>
@@ -2018,8 +2022,8 @@ footer p{font-size:13px;max-width:340px}
 <input type="file" accept=".json,application/json" hidden>
 </div>
 <section class="preview" hidden aria-labelledby="preview-title">
-<h3 id="preview-title" tabindex="-1">Restore study notes?</h3>
-<p class="filename"></p><ol></ol><p class="warning"></p>
+<h3 id="preview-title" tabindex="-1">Choose sessions to restore</h3>
+<p class="filename"></p><ol></ol><p class="warning" role="status"></p>
 <nav aria-label="Restore options"><button class="apply primary">Restore all sessions</button><button class="cancel">Cancel</button></nav>
 </section></dialog>`;
 const $=s=>root.querySelector(s),modal=$('dialog'),note=$('textarea'),route=$('.route');
@@ -2140,30 +2144,48 @@ picker.onchange=async()=>{
   return;
  }
  $('.filename').textContent=file.name;
- $('.preview ol').replaceChildren(...pending.map((steps,i)=>{
-  const li=document.createElement('li'),title=document.createElement('b');
-  title.textContent=route.options[i].text;
-  li.append(title,document.createTextNode(summary(steps)));
+ const choices=pending.map((steps,i)=>{
+  const li=document.createElement('li'),label=document.createElement('label');
+  const choice=document.createElement('input');
+  choice.type='checkbox';
+  choice.checked=steps.some(step=>step.note||step.status!=='To do')&&!plans[i].some(step=>step.note||step.status!=='To do');
+  choice.onchange=describeRestore;
+  label.append(choice,document.createTextNode(route.options[i].text));
+  const before=document.createElement('small'),after=document.createElement('small');
+  before.id='before-'+i;after.id='after-'+i;
+  choice.setAttribute('aria-describedby',before.id+' '+after.id);
+  before.textContent='Current · '+summary(plans[i]);
+  after.textContent='In file · '+summary(steps);
+  li.append(label,before,after);
   return li;
- }));
- $('.warning').textContent='This replaces all three sessions in this tab. Current work includes '+summary(plans.flat())+'. You can undo until your next edit. Course progress stays the same.';
+ });
+ $('.preview ol').replaceChildren(...choices);
+ describeRestore();
  editor.hidden=true;preview.hidden=false;
  $('.feedback').hidden=true;
  $('#preview-title').focus();
 };
+function selectedSessions(){
+ return [...preview.querySelectorAll('input:checked')].map(el=>[...preview.querySelectorAll('input')].indexOf(el));
+}
+function describeRestore(){
+ const count=selectedSessions().length;
+ $('.apply').disabled=!count;
+ $('.apply').textContent=count?'Restore '+count+(count===1?' session':' sessions'):'Restore selected';
+ $('.warning').textContent=(count?'Only checked sessions will be replaced.':'Select at least one session.')+' Existing work and empty imports start unchecked. You can undo until your next edit.';
+}
 $('.cancel').onclick=cancelRestore;
 $('.apply').onclick=()=>{
- if(!pending)return;
+ const chosen=selectedSessions();
+ if(!pending||!chosen.length)return;
  undo={plans,session:route.selectedIndex,at};
- plans=pending;
- const all=plans.flat();
- let index=all.findIndex(s=>s.status==='Revisit');
- if(index<0)index=all.findIndex(s=>s.status!=='Complete');
- index=Math.max(0,index);
- route.selectedIndex=Math.floor(index/plans[0].length);
- at=index%plans[0].length;
+ plans=plans.map((steps,i)=>chosen.includes(i)?pending[i]:steps);
+ const steps=chosen.flatMap(session=>plans[session].map((step,index)=>({session,index,step})));
+ const target=steps.find(s=>s.step.status==='Revisit')||steps.find(s=>s.step.status!=='Complete')||steps[0];
+ route.selectedIndex=target.session;
+ at=target.index;
  showEditor();draw();
- feedback('Restored. Undo until your next edit.');
+ feedback('Restored '+chosen.length+(chosen.length===1?' session.':' sessions.')+' Undo until your next edit.');
  $('.undo').focus();
 };
 $('.undo').onclick=()=>{
