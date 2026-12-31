@@ -1999,7 +1999,16 @@ footer p{font-size:13px;max-width:340px}
 .preview details[open]{padding-bottom:8px}
 .preview li{display:block}.preview small{display:block;color:#385649;font-size:13px;line-height:1.6}
 .preview nav{flex-wrap:wrap}.preview .warning{font-size:14px}
-@media print{button.launch{display:none}}
+.transfer{padding:clamp(14px,4vw,24px);overflow-wrap:anywhere}
+.transfer h3{font-size:21px;margin:0 0 8px}
+.transfer label{margin:16px 0 8px}
+.transfer textarea{background:#f3f8f5;color:#143930;font:16px/1.5 ui-monospace,monospace;height:clamp(140px,30vh,260px)}
+.transfer textarea[aria-invalid=true]{border-color:#92350e}
+.transfer textarea[aria-invalid=true]:focus-visible{outline-color:#92350e}
+#transfer-status{font-size:14px;color:#81300d}
+.transfer button{min-height:44px}
+@media(max-width:500px){.tools button.as-text{flex-basis:100%;order:0}.transfer button{flex:1 1 100%}}
+@media print{button.launch,.transfer{display:none}}
 </style>
 <button class="launch" aria-haspopup="dialog">Study plan</button>
 <dialog aria-labelledby="route-title">
@@ -2022,9 +2031,16 @@ footer p{font-size:13px;max-width:340px}
 <button class="next">Next unfinished →</button></article>
 </div>
 <footer><p>Export all sessions to keep notes after closing this tab. Course progress is separate.</p>
-<div class="tools"><button class="import">Restore notes</button><button class="download primary">Export notes</button></div></footer>
+<div class="tools"><button class="as-text">Text backup</button><button class="import">Restore notes</button><button class="download primary">Export notes</button></div></footer>
 <input type="file" accept=".json,application/json" hidden>
 </div>
+<section class="transfer" hidden aria-labelledby="transfer-title">
+<h3 id="transfer-title" tabindex="-1">Text backup</h3>
+<p class="instructions" id="transfer-help"></p>
+<label><span class="transfer-label"></span><textarea rows="8" spellcheck="false" autocomplete="off" aria-describedby="transfer-help transfer-status"></textarea></label>
+<p id="transfer-status" role="status"></p>
+<nav aria-label="Text backup options"><button class="primary process"></button><button class="switch"></button><button class="back">Back to plan</button></nav>
+</section>
 <section class="preview" hidden aria-labelledby="preview-title">
 <h3 id="preview-title" tabindex="-1">Choose sessions to restore</h3>
 <p class="filename"></p><ol></ol><p class="warning" role="status"></p>
@@ -2086,9 +2102,21 @@ $('.next').onclick=()=>navigate(destinations().next);
 $('.review-all').onclick=()=>navigate(destinations().review);
 for(const [id,state] of [['.flag','Revisit'],['.complete','Complete'],['.clear','To do']])$(id).onclick=()=>{if(current()[at].status!==state)changed();current()[at].status=state;draw()};
 $('.visit').onclick=()=>{const target=nav()[current()[at].i];if(target){modal.close();target.click();scrollTo(0,0)}};
-$('.download').onclick=()=>{
+function serialize(){
  const data=plans.map((steps,i)=>({session:route.options[i].text,steps:steps.map(({i,prompt,status,note})=>({section:name({i}),prompt,status,note}))}));
- const link=document.createElement('a');link.href=URL.createObjectURL(new Blob([JSON.stringify(data,null,2)],{type:'application/json'}));link.download='voltlab-study-notes.json';link.click();setTimeout(()=>URL.revokeObjectURL(link.href),30000)
+ return JSON.stringify(data,null,2);
+}
+$('.download').onclick=()=>{
+ let url;
+ try{
+  url=URL.createObjectURL(new Blob([serialize()],{type:'application/json'}));
+  const link=document.createElement('a');
+  link.href=url;link.download='voltlab-study-notes.json';link.click();
+ }catch{
+  showTransfer(false,true);
+ }finally{
+  if(url)setTimeout(()=>URL.revokeObjectURL(url),30000);
+ }
 };
 // Keep the original three-session export format. Only copy validated study data.
 const picker=$('input[type=file]'),preview=$('.preview'),editor=$('.editor');
@@ -2123,9 +2151,51 @@ function parseNotes(raw){
   });
  });
 }
+const transfer=$('.transfer'),textBox=$('.transfer textarea'),problem=$('#transfer-status');
+function resetTransfer(){
+ transfer.hidden=true;
+ textBox.value='';
+ textBox.removeAttribute('aria-invalid');
+ problem.textContent='';
+}
+function showTransfer(pasting,failed=false){
+ revision++;
+ resetTransfer();
+ editor.hidden=$('.feedback').hidden=true;
+ transfer.hidden=false;
+ textBox.readOnly=!pasting;
+ textBox.value=pasting?'':serialize();
+ $('.transfer-label').textContent=pasting?'Paste a VoltLab JSON backup':'All three sessions (JSON)';
+ $('.instructions').textContent=pasting?'Review changes and choose sessions before restoring. Nothing is sent online.':
+  (failed?'Download unavailable. ':'')+'Select and copy all the text, then save it privately. It includes your notes. Return here to paste it later.';
+ $('.switch').textContent=pasting?'View current backup':'Paste a backup';
+ $('.process').textContent=pasting?'Preview changes':'Select all text';
+ modal.scrollTop=0;
+ $('#transfer-title').focus();
+}
+$('.as-text').onclick=()=>showTransfer(false);
+$('.switch').onclick=()=>showTransfer(textBox.readOnly);
+$('.back').onclick=()=>{showEditor();$('.as-text').focus()};
+textBox.oninput=()=>{textBox.removeAttribute('aria-invalid');problem.textContent=''};
+$('.process').onclick=()=>{
+ if(textBox.readOnly){textBox.focus();textBox.select();return}
+ try{
+  if(new Blob([textBox.value]).size>256*1024)throw Error();
+  pending=parseNotes(textBox.value);
+ }catch{
+  textBox.setAttribute('aria-invalid','true');
+  problem.textContent='Paste the complete VoltLab JSON backup, up to 256 KB. Your sessions are unchanged.';
+  textBox.focus();
+  return;
+ }
+ resetTransfer();
+ showPreview('Pasted text backup');
+};
 function showEditor(){
+ resetTransfer();
  pending=null;
  $('.preview ol').replaceChildren();
+ $('.filename').textContent='';
  $('.feedback').hidden=false;
  preview.hidden=true;
  editor.hidden=false;
@@ -2148,7 +2218,10 @@ picker.onchange=async()=>{
   if(ticket===revision&&modal.open)feedback('Could not read this file. Choose a JSON file saved with Export notes. Your sessions are unchanged.',true);
   return;
  }
- $('.filename').textContent=file.name;
+ showPreview(file.name);
+};
+function showPreview(source){
+ $('.filename').textContent=source;
  const choices=pending.map((steps,i)=>{
   const li=document.createElement('li'),label=document.createElement('label');
   const choice=document.createElement('input');
@@ -2223,7 +2296,7 @@ $('.undo').onclick=()=>{
  plans=undo.plans;route.selectedIndex=undo.session;at=undo.at;undo=null;
  draw();feedback('Your previous sessions are back.');route.focus();
 };
-modal.addEventListener('cancel',e=>{if(!preview.hidden){e.preventDefault();cancelRestore()}});
+modal.addEventListener('cancel',e=>{if(!transfer.hidden){e.preventDefault();$('.back').click()}else if(!preview.hidden){e.preventDefault();cancelRestore()}});
 modal.addEventListener('close',()=>{revision++;showEditor()});
 modal.addEventListener('keydown',e=>e.stopPropagation());
 
