@@ -1993,6 +1993,10 @@ footer p{font-size:13px;max-width:340px}
 }
 .preview label{display:flex;align-items:center;gap:10px;min-height:44px;cursor:pointer;width:100%;font-weight:650}
 .preview input[type=checkbox]{width:22px;height:22px;margin:0;accent-color:#32684e;flex:none}
+.preview details{margin-top:8px;background:#eef5ef;padding:0 12px;border-radius:10px;color:#163d30;min-width:0;overflow-wrap:anywhere}
+.preview summary{cursor:pointer;min-height:44px;padding:12px 0;font-weight:650}
+.preview details p{font-size:14px;white-space:pre-wrap;line-height:1.5;margin:6px 0;padding:8px;background:white;border-radius:6px}
+.preview details[open]{padding-bottom:8px}
 .preview li{display:block}.preview small{display:block;color:#385649;font-size:13px;line-height:1.6}
 .preview nav{flex-wrap:wrap}.preview .warning{font-size:14px}
 @media print{button.launch{display:none}}
@@ -2121,6 +2125,7 @@ function parseNotes(raw){
 }
 function showEditor(){
  pending=null;
+ $('.preview ol').replaceChildren();
  $('.feedback').hidden=false;
  preview.hidden=true;
  editor.hidden=false;
@@ -2157,6 +2162,31 @@ picker.onchange=async()=>{
   before.textContent='Current · '+summary(plans[i]);
   after.textContent='In file · '+summary(steps);
   li.append(label,before,after);
+  const changes=document.createElement('details');
+  const heading=document.createElement('summary');
+  changes.append(heading);
+  let count=0;
+  steps.forEach((step,j)=>{
+   const original=plans[i][j];
+   if(original.note===step.note && original.status===step.status)return;
+   count++;
+   const title=document.createElement('strong');
+   title.textContent=(j+1)+' · '+name(step);
+   changes.append(title);
+   for(const [source,value] of [['Current',original],['In file',step]]){
+    const line=document.createElement('p');
+    line.textContent=source+' · '+value.status+'\n'+(value.note||'(no note)');
+    changes.append(line);
+   }
+  });
+  if(count){
+   heading.textContent='Review '+count+(count===1?' changed step':' changed steps');
+   li.append(changes);
+  }else{
+   const same=document.createElement('small');
+   same.textContent='No changes in this session.';
+   li.append(same);
+  }
   return li;
  });
  $('.preview ol').replaceChildren(...choices);
