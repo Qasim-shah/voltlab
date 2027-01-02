@@ -1999,6 +1999,20 @@ footer p{font-size:13px;max-width:340px}
 .preview details[open]{padding-bottom:8px}
 .preview li{display:block}.preview small{display:block;color:#385649;font-size:13px;line-height:1.6}
 .preview nav{flex-wrap:wrap}.preview .warning{font-size:14px}
+.finder{padding:clamp(12px,3vw,22px)}
+.finder header{padding:0 0 12px;position:static;flex-wrap:wrap}
+.finder h3{margin:0;font-size:19px}
+.query{display:flex;gap:10px;align-items:end;flex-wrap:wrap}
+.query label{flex:2 1 240px;min-width:0}
+.query label+label{flex:1 1 150px}
+.query input{font:400 16px system-ui;width:100%;min-height:44px;padding:10px;border:1px solid #98aca2;border-radius:10px;margin-top:5px;color:#142e28;background:white}
+.finder .query{margin-top:12px}.finder .found{margin:14px 0 10px}.finder .query input{font-family:system-ui,sans-serif}.matches{display:grid;gap:8px}
+.matches button{width:100%;text-align:left;overflow-wrap:anywhere;white-space:normal;border-left:4px solid #397358}
+.matches small,.matches span{display:block;font-size:14px;font-weight:450;color:#385649;line-height:1.5}
+.matches span{margin-top:4px;color:#142e28}
+.matches button:hover{background:#e7f5eb}
+.finder :focus-visible{outline:3px solid #166b58;outline-offset:2px}
+.find{width:100%;margin-top:8px}
 .transfer{padding:clamp(14px,4vw,24px);overflow-wrap:anywhere}
 .transfer h3{font-size:21px;margin:0 0 8px}
 .transfer label{margin:16px 0 8px}
@@ -2014,6 +2028,12 @@ footer p{font-size:13px;max-width:340px}
 <dialog aria-labelledby="route-title">
 <header><h2 id="route-title">Study plan</h2><button class="close">Close</button></header>
 <div class="feedback"><p tabindex="-1" role="status"></p><button class="undo" hidden>Undo restore</button></div>
+<div class="finder" hidden>
+<header><h3>Search all sessions</h3><button class="return">Back to step</button></header>
+<div class="query"><label>Find steps and notes<input type="search" autocomplete="off" spellcheck="false" placeholder="Topic or phrase"></label>
+<label>Show<select class="scope"><option>All steps</option><option>With notes</option><option>Unfinished</option><option>Revisit</option><option>Complete</option></select></label>
+<button class="reset-search" aria-label="Reset search">Reset</button></div>
+<p class="found" role="status"></p><div class="matches"></div></div>
 <div class="editor">
 <div class="workspace">
 <section aria-label="Session steps">
@@ -2021,7 +2041,7 @@ footer p{font-size:13px;max-width:340px}
 <p class="status" role="status"></p><progress aria-label="Steps complete"></progress>
 <p class="overview" role="status"></p>
 <button class="review-all">Review flagged steps</button>
-<ul class="desktop"></ul>
+<button class="find">Find steps and notes</button><ul class="desktop"></ul>
 <label class="mobile">Step<select class="step"></select></label>
 </section>
 <article><div class="bar"><strong></strong><button class="visit">Open step</button></div>
@@ -2191,7 +2211,40 @@ $('.process').onclick=()=>{
  resetTransfer();
  showPreview('Pasted text backup');
 };
+const finder=$('.finder'),query=$('.query input'),scope=$('.scope'),results=$('.matches');
+function findSteps(){
+ const phrase=query.value.toLowerCase().trim(),mode=scope.value;
+ const matches=destinations().all.filter(({session,step:s})=>{
+  if(mode==='With notes'&&!s.note.trim())return false;
+  if(mode==='Unfinished'&&s.status==='Complete')return false;
+  if((mode==='Complete'||mode==='Revisit')&&s.status!==mode)return false;
+  return [route.options[session].text,name(s),s.prompt,s.note].some(v=>v.toLowerCase().includes(phrase));
+ });
+ $('.found').textContent=matches.length?matches.length+(matches.length===1?' step':' steps')+' · Choose a result to open it.':'No matching steps. Reset to see all sessions.';
+ results.replaceChildren(...matches.map(target=>{
+  const {session,index,step:s}=target;
+  const item=document.createElement('button'),meta=document.createElement('small'),snippet=document.createElement('span');
+  meta.textContent=route.options[session].text+' · '+s.status;
+  const text=(phrase&&s.prompt.toLowerCase().includes(phrase)&&!s.note.toLowerCase().includes(phrase))?s.prompt:s.note.trim()||s.prompt;
+  const start=Math.max(0,text.toLowerCase().indexOf(phrase)-32);
+  snippet.textContent=(start?'…':'')+text.slice(start,start+120)+(text.length>start+120?'…':'');
+  item.append(meta,document.createTextNode('Step '+(index+1)+' · '+name(s)),snippet);
+  item.onclick=()=>{showEditor();navigate(target)};
+  return item;
+ }));
+}
+function resetFinder(){
+ query.value='';scope.selectedIndex=0;results.replaceChildren();$('.found').textContent='';
+}
+$('.find').onclick=()=>{
+ editor.hidden=$('.feedback').hidden=true;finder.hidden=false;findSteps();query.focus();
+};
+$('.return').onclick=()=>{showEditor();$('.find').focus()};
+$('.reset-search').onclick=()=>{resetFinder();findSteps();query.focus()};
+query.oninput=scope.onchange=findSteps;
+query.onkeydown=e=>{if(e.key==='Enter'&&!e.isComposing){e.preventDefault();results.firstElementChild?.focus()}};
 function showEditor(){
+ finder.hidden=true;resetFinder();
  resetTransfer();
  pending=null;
  $('.preview ol').replaceChildren();
@@ -2296,7 +2349,7 @@ $('.undo').onclick=()=>{
  plans=undo.plans;route.selectedIndex=undo.session;at=undo.at;undo=null;
  draw();feedback('Your previous sessions are back.');route.focus();
 };
-modal.addEventListener('cancel',e=>{if(!transfer.hidden){e.preventDefault();$('.back').click()}else if(!preview.hidden){e.preventDefault();cancelRestore()}});
+modal.addEventListener('cancel',e=>{if(!finder.hidden){e.preventDefault();$('.return').click()}else if(!transfer.hidden){e.preventDefault();$('.back').click()}else if(!preview.hidden){e.preventDefault();cancelRestore()}});
 modal.addEventListener('close',()=>{revision++;showEditor()});
 modal.addEventListener('keydown',e=>e.stopPropagation());
 
